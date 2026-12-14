@@ -1,8 +1,20 @@
+#include <Wire.h>
 #include <RTClib.h>
 
+const uint8_t LIGHT_PIN1 = A1;
+const uint8_t LIGHT_PIN = A0;
+const uint8_t PIR_PIN = 6;
+const uint8_t PIR_PIN2 = 5;
+const uint8_t LED_PIN1 = 12;
+const uint8_t LED_PIN = 8;
+const int LIGHT_MIN = 600;
+const int LIGHT_MAX = 700;
+
 struct SensorSet { uint8_t light, pir, led; };
-const SensorSet SETS[] = {{A1, 6, 12}, {A0, 5, 8}};
-const int LIGHT_MIN = 600, LIGHT_MAX = 700;
+const SensorSet SETS[] = {
+  {LIGHT_PIN1, PIR_PIN, LED_PIN1},
+  {LIGHT_PIN, PIR_PIN2, LED_PIN}
+};
 
 const char *const DAYS[] = {
   "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
@@ -48,23 +60,31 @@ void printClock() {
 void setup() {
   Serial.begin(9600);
   Serial.println(F("boot"));
-  for (const SensorSet &s : SETS) pinMode(s.led, OUTPUT);
+  for (const SensorSet &s : SETS) {
+    pinMode(s.pir, INPUT);
+    pinMode(s.led, OUTPUT);
+    digitalWrite(s.led, LOW);
+  }
   pinMode(LED_BUILTIN, OUTPUT);
-  Wire.setWireTimeout(3000, true);
-  if (!rtc.begin()) Serial.println(F("RTC not found, check SDA=A4 SCL=A5"));
-  else {
+  digitalWrite(LED_BUILTIN, LOW);
+
+  Wire.begin();
+  Wire.setWireTimeout(25000, true);
+  if (!rtc.begin()) {
+    Serial.println(F("RTC not found, check SDA=A4 SCL=A5"));
+  } else {
     const DateTime built(F(__DATE__), F(__TIME__));
     if (rtc.lostPower() || rtc.now() < built) rtc.adjust(built);
   }
 }
 
 void loop() {
-  static uint32_t lastSample, lastPrint;
+  static uint32_t lastSample = 0, lastPrint = 0;
   const uint32_t now = millis();
-  if (now - lastSample < 50) return;
+  if (now - lastSample < 50UL) return;
   lastSample = now;
 
-  const bool report = now - lastPrint >= 500;
+  const bool report = now - lastPrint >= 500UL;
   if (report) {
     lastPrint = now;
     printClock();
@@ -73,14 +93,15 @@ void loop() {
   bool anyOn = false;
   for (uint8_t i = 0; i < 2; i++) {
     const int light = analogRead(SETS[i].light);
-    const bool on = light >= LIGHT_MIN && light <= LIGHT_MAX;
-    digitalWrite(SETS[i].led, on);
-    anyOn |= on;
+    const bool pirHigh = digitalRead(SETS[i].pir) == HIGH;
+    const bool ledOn = light >= LIGHT_MIN && light <= LIGHT_MAX;
+    digitalWrite(SETS[i].led, ledOn ? HIGH : LOW);
+    anyOn |= ledOn;
     if (!report) continue;
     Serial.print(F("SET")); Serial.print(i + 1);
     Serial.print(F(" -> Light: ")); Serial.print(light);
-    Serial.print(on ? F(" | LED: ON") : F(" | LED: OFF"));
-    Serial.println(digitalRead(SETS[i].pir) ? F(" | PIR: HIGH") : F(" | PIR: LOW"));
+    Serial.print(ledOn ? F(" | LED: ON") : F(" | LED: OFF"));
+    Serial.println(pirHigh ? F(" | PIR: HIGH") : F(" | PIR: LOW"));
   }
-  digitalWrite(LED_BUILTIN, anyOn);
+  digitalWrite(LED_BUILTIN, anyOn ? HIGH : LOW);
 }
